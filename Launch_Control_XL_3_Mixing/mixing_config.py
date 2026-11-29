@@ -8,43 +8,55 @@ Instrumentの配置は従来どおりcustom_parameter_order.pyで設定する。
 # "configured": 下記の設定を使う新Mixing（標準）。"legacy": 従来の固定Mixing。
 MIXING_IMPLEMENTATION = "configured"
 
+# 各列は上段・中段・下段のエンコーダー、フェーダーの順。
 MIXING_ASSIGNMENTS = {
-    # エンコーダー上段
+    # Column1
     "encoder_1": None,
-    "encoder_2": None,
-    "encoder_3": None,
-    "encoder_4": None,
-    "encoder_5": None,
-    "encoder_6": None,
-    "encoder_7": None,
-    "encoder_8": {"mixer": "cue_volume"},
-    # エンコーダー中段
     "encoder_9": None,
-    "encoder_10": None,
-    "encoder_11": None,
-    "encoder_12": None,
-    "encoder_13": None,
-    "encoder_14": None,
-    "encoder_15": None,
-    "encoder_16": None,
-    # エンコーダー下段
     "encoder_17": None,
-    "encoder_18": None,
-    "encoder_19": None,
-    "encoder_20": None,
-    "encoder_21": None,
-    "encoder_22": None,
-    "encoder_23": None,
-    "encoder_24": None,
-    # フェーダー
     "fader_1": None,
-    "fader_2": None,
-    "fader_3": None,
-    "fader_4": None,
-    "fader_5": None,
-    "fader_6": None,
-    "fader_7": None,
-    "fader_8": None,
+
+    # Column2
+    "encoder_2": {"device": 5, "parameter": "Balance"},
+    "encoder_10": {"device": 5, "parameter": "Width"},
+    "encoder_18": {"device": 5, "parameter": "HPF"},
+    "fader_2": {"device": 5, "parameter": "Volume"},
+
+    # Column3 - Saturator
+    "encoder_3": {"device": 6, "parameter": "Device On"},
+    "encoder_11": {"device": 6, "parameter": "Type"},
+    "encoder_19": {"device": 6, "parameter": "Dry/Wet", "auto_bypass": {"off_at": "min"}},
+    "fader_3": {"device": 6, "parameter": "Drive", "min": 0.5, "max": 5 / 6},
+
+    # Column4 - EQ Eight
+    "encoder_4": {"device": 7, "parameter": "3 Filter Type A"},
+    "encoder_12": {"device": 7, "parameter": "3 Frequency A"},
+    "encoder_20": {"device": 7, "parameter": "3 Q A"},
+    "fader_4": {"device": 7, "parameter": "3 Gain A"},
+
+    # Column5 - Compressor
+    "encoder_5": {"device": 8, "parameter": "Ratio"},
+    "encoder_13": {"device": 8, "parameter": "Attack"},
+    "encoder_21": {"device": 8, "parameter": "Release"},
+    "fader_5": {"device": 8, "parameter": "Threshold", "auto_bypass": {"off_at": "max"}},
+
+    # Column6 - Delay
+    "encoder_6": {"device": 10, "parameter": "L 16th"},
+    "encoder_14": {"device": 10, "parameter": "R 16th"},
+    "encoder_22": {"device": 10, "parameter": "Feedback"},
+    "fader_6": {"device": 10, "parameter": "Dry/Wet", "auto_bypass": {"off_at": "min"}},
+
+    # Column7 - Reverb
+    "encoder_7": {"device": 11, "parameter": "Predelay"},
+    "encoder_15": {"device": 11, "parameter": "Room Size"},
+    "encoder_23": {"device": 11, "parameter": "Decay Time"},
+    "fader_7": {"device": 11, "parameter": "Dry/Wet", "auto_bypass": {"off_at": "min"}},
+
+    # Column8 - Mixer
+    "encoder_8": {"mixer": "cue_volume"},
+    "encoder_16": {"mixer": "pan"},
+    "encoder_24": {"device": 12, "parameter": "Gain"},
+    "fader_8": {"mixer": "volume"},
 }
 
 # 記入例：使う枠のNoneを下記のような辞書に置き換える。

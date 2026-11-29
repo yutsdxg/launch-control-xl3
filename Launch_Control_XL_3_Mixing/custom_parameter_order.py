@@ -125,9 +125,9 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         # Encoder lower
         "A Filter Freq",
         "A Filter Q",
+        "A Mod Peak",
         "A Filter L-B-H-N",
         "A Filter Type",
-        None,
         None,
         "Volume",
         None,
