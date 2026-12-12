@@ -17,6 +17,7 @@ from .custom_parameter_utils import (
     normalize_device_key,
     order_named_items,
 )
+from .device_focus import DeviceFocus
 from .display import send_display, send_locked_display, send_unassigned_display
 from .keyboard_navigation import EncoderKeyboardNavigation
 from .led import LedSender
@@ -56,6 +57,7 @@ class InstrumentAssignmentsComponent(Component):
         self._buttons = [None] * BUTTON_COUNT
         self._button_slots = [None] * BUTTON_COUNT
         self._display_commands = {}
+        self._device_focus = DeviceFocus()
         self._keyboard_control = None
         self._keyboard_navigation = EncoderKeyboardNavigation()
         self._clear_target_parameter_cache()
@@ -325,7 +327,7 @@ class InstrumentAssignmentsComponent(Component):
         )
 
     def _on_parameter_control_value(self, name, value):
-        if not self._active:
+        if not self._active or type(value) is not int or not 0 <= value <= 127:
             return
         if self._locked:
             send_locked_display(self._display_commands.get(name), trigger=True)
@@ -360,8 +362,20 @@ class InstrumentAssignmentsComponent(Component):
                         self._apply_encoder_value(name, target, value, options=options)
                 self._refresh_manual_led_feedback(self._controls.get(name))
             self._display_parameter(name, parameter)
+            self._reveal_parameter_device(parameter)
         elif self._shift_pressed:
             send_unassigned_display(self._display_commands.get(name), name)
+
+    def on_consumed_encoder_input(self, event):
+        # The encoder element already applied the special parameter value.
+        name, value = event
+        if not self._active or self._locked or self._shift_pressed or name == KEYBOARD_ENCODER:
+            return
+        if type(value) is not int or not 0 <= value <= 127 or value == 64:
+            return
+        parameter = self._connected_parameters.get(name)
+        if self._parameter_is_enabled(parameter):
+            self._reveal_parameter_device(parameter)
 
     def preview_encoder(self, name):
         """Touch input is display-only and must never enter a parameter value path."""
@@ -380,13 +394,14 @@ class InstrumentAssignmentsComponent(Component):
         parameter = self._connected_parameters.get(name)
         if self._parameter_is_enabled(parameter):
             self._display_parameter(name, parameter)
+            self._reveal_parameter_device(parameter)
         else:
             send_unassigned_display(self._display_commands.get(name), name)
 
     def _on_button_value(self, offset, value):
         if not self._active or self._locked:
             return
-        if value <= 0:
+        if type(value) is not int or not 0 < value <= 127:
             return
         parameter = self._button_parameter(offset)
         if not self._parameter_is_enabled(parameter):
@@ -401,6 +416,10 @@ class InstrumentAssignmentsComponent(Component):
         except (RuntimeError, ValueError, TypeError):
             return
         self._update_button_led(offset, force=True)
+        self._reveal_parameter_device(parameter)
+
+    def _reveal_parameter_device(self, parameter):
+        self._device_focus.reveal(self.song, self._parameter_device(parameter))
 
     def _button_parameter(self, offset):
         return self._parameter_by_number(BUTTON_PARAMETER_OFFSET + offset + 1)
@@ -688,7 +707,7 @@ class InstrumentAssignmentsComponent(Component):
             return None
         if parent is None:
             return None
-        for attr in ("parameters", "class_name", "class_display_name"):
+        for attr in ("class_name", "class_display_name", "parameters"):
             try:
                 getattr(parent, attr)
                 return parent

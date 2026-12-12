@@ -57,6 +57,8 @@ class ControlRouterComponent(Component):
     def _on_consumed_encoder_input(self, name, value):
         self._record_activity(name, value)
         self._call_target(self._fixed_assignments, "on_consumed_encoder_input", (name, value), "fixed", name)
+        self._call_target(
+            self._instrument_assignments, "on_consumed_encoder_input", (name, value), "instrument", name)
 
     def set_target_components(self, fixed_assignments=None, instrument_assignments=None, track_buttons=None):
         self._fixed_assignments = fixed_assignments
