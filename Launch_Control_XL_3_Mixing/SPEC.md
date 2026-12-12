@@ -117,6 +117,13 @@ Page up（`mixing`）の LED は黄色、Page down（`instrument`）の LED は�
 
 タッチ出力と表示の仕様: [Novation DAW mode](https://userguides.novationmusic.com/hc/en-gb/articles/27840466544402-Launch-Control-XL-3-programmer-s-DAW-mode)
 
+## Live のデバイス表示
+
+- 設定式 Mixing と Instrument では、エンコーダーやフェーダーを動かすと、割り当て先のデバイスを Live のデバイスビューで選択する。デバイスビューが隠れている場合は開く。フェーダーが Pickup で待機中でも、最初の入力で選択する。
+- Shift を押しながら動かした場合も、値を変えずに割り当て先を選択する。Instrument のパラメーターボタンは押下時に値を切り替え、割り当て先の音源を選択する。
+- デバイスの折りたたみ状態を維持する。同じデバイスを続けて操作している間は選択の更新を抑え、新しい操作では再選択する。
+- トラックの Volume・Pan・Send・Cue、プリセット操作用の Instrument Encoder 24、未割り当ての操作子、ロック中の入力では Live の表示を切り替えない。
+
 ## Mixing モードの設定
 
 `mixing_config.py` の `MIXING_IMPLEMENTATION` で実装を選ぶ。

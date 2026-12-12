@@ -5,6 +5,7 @@ from ableton.v3.control_surface import Component
 from ableton.v3.live import liveobj_valid
 
 from .auto_bypass import device_is_off, input_target, set_device_enabled, should_bypass
+from .device_focus import DeviceFocus
 from .display import send_display, send_locked_display, send_unassigned_display
 from .mixing_config import MIXING_ASSIGNMENTS
 from .mixing_targets import CONTROL_NAMES, MixingTargetResolver, validate_assignments
@@ -24,6 +25,7 @@ class ConfiguredMixingAssignmentsComponent(Component):
         self._updating = False
         self._assignments = validate_assignments(MIXING_ASSIGNMENTS if assignments is None else assignments)
         self._resolver = MixingTargetResolver(self._update_assignments)
+        self._device_focus = DeviceFocus()
         self._saturator_compensation = SaturatorCompensationManager()
         self._controls = {}
         self._control_slots = {}
@@ -238,18 +240,40 @@ class ConfiguredMixingAssignmentsComponent(Component):
             return
         send_display(command, lines, trigger=trigger)
 
+    def _assigned_device(self, name):
+        entry = self._assignments[name]
+        connection = self._connected_parameter_signatures.get(name)
+        if entry and "device" in entry and connection is not None:
+            device, parameter, *_ = connection
+            if self._parameter_is_available(name, parameter):
+                return device
+        return None
+
     def preview_encoder(self, name):
-        if self._active and name.startswith("encoder_") and name in self._controls:
-            if self._locked or self._shift_pressed:
-                self._update_assignments(prepare_displays=False)
-                self._prepare_control_display(name, trigger=True)
+        if not self._active or not name.startswith("encoder_") or name not in self._controls:
+            return
+        if not (self._locked or self._shift_pressed):
+            return
+        self._update_assignments(prepare_displays=False)
+        self._prepare_control_display(name, trigger=True)
+        if not self._locked:
+            device = self._assigned_device(name)
+            if device is not None:
+                self._device_focus.reveal(self.song, device)
 
     def _on_parameter_control_value(self, name, value):
         if not self._active or type(value) is not int or not 0 <= value <= 127:
             return
         if name.startswith("encoder_") and value == 64:
             return
+        # A native mapping can apply the CC before this listener refreshes its
+        # assignment. Keep that device if the refresh rebinds the control.
+        connection = self._connected_parameter_signatures.get(name)
+        native_input = connection is not None and not connection[-1]
+        device = self._assigned_device(name) if native_input and not self._locked else None
         self._update_assignments(prepare_displays=False)
+        if not native_input and not self._locked:
+            device = self._assigned_device(name)
         if not self._locked and not self._shift_pressed:
             bounded_applied = False
             self._saturator_compensation.begin_input(name)
@@ -272,14 +296,32 @@ class ConfiguredMixingAssignmentsComponent(Component):
                     self._update_assignments(prepare_displays=False)
                 self._refresh_encoder_led(self._controls.get(name))
         self._prepare_control_display(name, trigger=True)
+        if device is not None:
+            self._device_focus.reveal(self.song, device)
 
     def on_consumed_encoder_input(self, event):
         # Shared element handlers (e.g. Saturn) can apply a value before consuming
         # the MIDI event. Run the companion action without applying that value twice.
         name, value = event
+        if (not self._active or self._locked or self._shift_pressed or type(value) is not int
+                or not 0 <= value <= 127 or value == 64):
+            return
         entry = self._assignments.get(name)
-        if entry and entry.get("auto_bypass"):
-            self._on_parameter_control_value(name, value)
+        if not entry or "device" not in entry:
+            return
+        device = self._assigned_device(name)
+        if entry.get("auto_bypass"):
+            parameter = self._connected_parameters.get(name)
+            self._update_assignments(prepare_displays=False)
+            if liveobj_valid(parameter) and parameter == self._connected_parameters.get(name):
+                self._saturator_compensation.begin_input(name)
+                try:
+                    self._handle_auto_bypass_input(name, value)
+                finally:
+                    self._saturator_compensation.end_input(name)
+            self._prepare_control_display(name, trigger=True)
+        if device is not None:
+            self._device_focus.reveal(self.song, device)
 
     def _handle_bounded_input(self, name, value):
         entry = self._assignments[name]
