@@ -53,27 +53,25 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         # Encoder upper
         ## OSC1
         {"Osc 1 Transpose": {"discrete_values": (-24, -12, 0, 12, 24)}},
+        "Osc 1 Pos",
         "Osc 1 Effect 1",
+        "Osc 1 Effect 2",
+        "LFO 1 Freq",
+        "LFO 1 Amount",
         "Osc 1 Gain",
         # Common
         "Unison Amount",
-        "Global Mod Amount",
+        # Encoder middle
         ## OSC2
         {"Osc 2 Transpose": {"discrete_values": (-24, -12, 0, 12, 24)}},
-        "Osc 2 Effect 1",
-        "Osc 2 Gain",
-        # Encoder middle
-        ## OSC1
-        "Osc 1 Pos",
-        "LFO 1 Freq",
-        "LFO 1 Amount",
-        # Common
-        None,
-        None,
-        ## OSC2
         "Osc 2 Pos",
+        "Osc 2 Effect 1",
+        "Osc 2 Effect 2",
         "LFO 2 Freq",
         "LFO 2 Amount",
+        "Osc 2 Gain",
+        # Common
+        "Global Mod Amount",
         # Encoder lower
         "Flt 1 Freq",
         "Flt 1 Res",
@@ -83,6 +81,7 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         "Flt 2 Freq",
         "Volume",
         None,
+
         # Fader
         "Env 2 Attack",
         "Env 2 Decay",
@@ -92,6 +91,7 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         "Amp Decay",
         "Amp Sustain",
         "Amp Release",
+        
         # Button 9-16
         "Sub On",
         "Osc 1 On",
@@ -110,6 +110,7 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         "B Octave",
         "B Tone Filter",
         "B Volume",
+
         # Encoder middle
         ## OSC A
         "A Osc Type",
@@ -122,15 +123,17 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         "B Osc Type",
         "B Osc Shape",
         "B Osc Tone",
+
         # Encoder lower
         "A Filter Freq",
         "A Filter Q",
+        "A Mod Peak",
         "A Filter L-B-H-N",
         "A Filter Type",
         None,
-        None,
         "Volume",
         None,
+
         # Fader
         "A Mod Attack",
         "A Mod Decay",
@@ -140,6 +143,7 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         "A Amp Decay",
         "A Amp Sustain",
         "A Amp Release",
+
         # Button 9-16
         "A On",
         "B On",
@@ -148,36 +152,40 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         # Encoder upper
         ## OSC1
         "Osc 1 Oct",
-        None,
-        "Osc 1 Gain",
-        ## Common
-        "Noise Gain",
-        None,
-        ## OSC2
-        "Osc 2 Oct",
-        None,
-        "Osc 2 Gain",
-        # Encoder middle
-        ## OSC1
         "Osc 1 Wave",
         "Osc 1 Shape",
+        "Osc 1 Gain",
         "Osc 1 Shape Moduration Amount",
+        ## Common
+        "Noise Gain",
+        "LFO Freq",
+        "LFO Amount",
+
+        # Encoder middle
+        ## OSC2
+        "Osc 2 Oct",
+        "Osc 2 Wave",
+        "Osc 2 Shape",
+        "Osc 2 Gain",
+        "Osc 2 Detune",
         ## Common
         "Spread",
         "Drift",
-        ## OSC2
-        "Osc 2 Wave",
-        "Osc 2 Detune",
-        None,
+        # 
+        # "Pitch Mod Amt 2",
+        # "LP Mod Amt 1",
+        # "LP Mod Amt 2"
+
         # Encoder lower
         "LP Freq",
         "LP Reso",
         "LP Mod Amt 1",
         "HP Freq",
-        None,
-        None,
+        "Pitch Mod Amt 1",
+        "LP Mod Amt 2"
         "Volume",
         None,
+
         # Fader
         "Env 2 Attack",
         "Env 2 Decay",
@@ -187,6 +195,7 @@ CUSTOM_DEVICE_PARAMETER_ORDER = {
         "Env 1 Decay",
         "Env 1 Sustain",
         "Env 1 Release",
+
         # Button 9-16
         "Osc 1 On",
         "Osc 2 On",
