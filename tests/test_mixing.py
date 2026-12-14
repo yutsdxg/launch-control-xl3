@@ -4,6 +4,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = WORKSPACE_ROOT / "Launch_Control_XL_3_Mixing"
@@ -172,6 +173,11 @@ def _install_component_stubs():
 
 
 _install_component_stubs()
+# Keep native-mapping fixtures independent of the user's controller settings.
+# Acceleration tests explicitly enable it for their own controls.
+ENCODER_CONFIG = _load_module("Launch_Control_XL_3_Mixing.encoder_config", "encoder_config.py")
+ENCODER_CONFIG.ENCODER_ACCELERATION_ENABLED = False
+ENCODER_CONFIG.ENCODER_ACCELERATION_STRENGTH = 1.0
 TRACK_RESOLVER = _load_module("Launch_Control_XL_3_Mixing.track_resolver", "track_resolver.py")
 CONTROL_ROUTER = _load_module("Launch_Control_XL_3_Mixing.control_router", "control_router.py")
 FIXED_ASSIGNMENTS = _load_module("Launch_Control_XL_3_Mixing.fixed_assignments", "fixed_assignments.py")
@@ -565,6 +571,43 @@ class FixedAssignmentsTest(unittest.TestCase):
     def _display_lines(self, display):
         _, text_fields, _, _ = display.sent[-1]
         return tuple("".join(chr(value) for value in field) for field in text_fields)
+
+    @patch("Launch_Control_XL_3_Mixing.encoder_config.ENCODER_ACCELERATION_ENABLED", True)
+    def test_acceleration_releases_pan_mapping_and_preserves_fader_mapping(self):
+        knob, fader = FakeControl(), FakeControl()
+        pan = self.selected.mixer_device.panning
+        self.component.set_encoder_24(knob)
+        self.component.set_fader_8(fader)
+        self.assertEqual(knob.connected, [])
+        self.assertIs(knob.manual_led_parameter, pan)
+        self.assertIs(fader.connected[-1], self.selected.mixer_device.volume)
+
+        knob.receive(65)
+        self.assertAlmostEqual(pan.value, 2.0 / 127.0)
+        knob.receive(68)
+        self.assertGreater(pan.value, 5.0 * 2.0 / 127.0)
+        for _ in range(4):
+            knob.receive(32)
+        self.assertEqual(pan.value, pan.min)
+
+        self.component.set_shift_pressed(True)
+        knob.receive(96)
+        self.assertEqual(pan.value, pan.min)
+        self.component.set_shift_pressed(False)
+        self.component.set_active(False)
+        knob.receive(96)
+        self.assertEqual(pan.value, pan.min)
+        self.assertIsNone(knob.manual_led_parameter)
+
+    @patch("Launch_Control_XL_3_Mixing.encoder_config.ENCODER_ACCELERATION_ENABLED", True)
+    def test_legacy_parameter_with_discrete_values_keeps_original_mapping(self):
+        device = self.selected.devices[3]
+        order = ("D4 P1", "D4 P2", {"D4 P3": {"discrete_values": (0.0, 0.5, 1.0)}})
+        with patch.dict(FIXED_ASSIGNMENTS.CUSTOM_DEVICE_PARAMETER_ORDER_INDEX, {"device": order}):
+            knob = FakeControl()
+            self.component.set_encoder_11(knob)
+        self.assertEqual(knob.connected, [device.parameters[3]])
+        self.assertIsNone(knob.manual_led_parameter)
 
     def test_fixed_parameter_numbers_and_named_track_assignment(self):
         controls = {}

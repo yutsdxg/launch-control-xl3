@@ -6,12 +6,14 @@ real control callbacks and observe parameter writes, including device-off order.
 
 import struct
 import unittest
+from unittest.mock import patch
 
 import test_mixing as fixtures
 from test_configured_mixing import ObservableTrack, ObservableView
 from test_saturator_compensation import Device, ObservableParameter, TEST_CURVE, drive_value, output_db
 from test_shift_preview import NativeMappedControl
 
+from Launch_Control_XL_3_Mixing import encoder_config
 from Launch_Control_XL_3_Mixing.mixing_assignments import ConfiguredMixingAssignmentsComponent
 from Launch_Control_XL_3_Mixing.saturator_compensation import SaturatorCompensationManager
 
@@ -145,6 +147,53 @@ class ConfiguredMixingRangesTest(unittest.TestCase):
         control.receive(65)
         self.assertEqual(self.device.drive.value, 1.0)
         self.assertEqual(control.native_updates, [])
+
+    def test_acceleration_preserves_fine_steps_and_respects_configured_span(self):
+        with patch.object(encoder_config, "ENCODER_ACCELERATION_ENABLED", True):
+            for minimum, maximum in ((0.0, 1.0), (0.25, 0.75)):
+                with self.subTest(minimum=minimum, maximum=maximum):
+                    control = self.make_component("encoder_23", minimum=minimum,
+                                                  maximum=maximum, initial=minimum)
+                    self.assertIsNone(control.mapped_parameter)
+                    self.assertIs(control.manual_led_parameter, self.device.drive)
+                    self.assert_no_parameter_writes()
+                    control.receive(64)
+                    self.assert_no_parameter_writes()
+                    control.receive(65)
+                    self.assertAlmostEqual(self.device.drive.value,
+                                           minimum + (maximum - minimum) / 127.0)
+                    control.receive(63)
+                    self.assertAlmostEqual(self.device.drive.value, minimum)
+                    control.receive(76)
+                    self.assertEqual(self.device.drive.value, maximum)
+                    control.receive(52)
+                    self.assertEqual(self.device.drive.value, minimum)
+                    self.assertEqual(len(self.device.drive.writes), 4)
+                    self.assertEqual(control.native_updates, [])
+
+    def test_acceleration_keeps_native_fader_mapping(self):
+        with patch.object(encoder_config, "ENCODER_ACCELERATION_ENABLED", True):
+            control = self.make_component(minimum=None)
+            self.assertIs(control.mapped_parameter, self.device.drive)
+            control.receive(90)
+            self.assertAlmostEqual(self.device.drive.value, 90.0 / 127.0)
+            self.assertEqual(len(control.native_updates), 1)
+
+    def test_accelerated_encoder_applies_saturator_correction_before_auto_bypass(self):
+        with patch.object(encoder_config, "ENCODER_ACCELERATION_ENABLED", True):
+            control = self.make_component("encoder_23", minimum=None, initial=0.5, output=-12.0,
+                                          auto_bypass={"off_at": "min"})
+            events = self.disable_parameters_with_device_off()
+            control.receive(52)
+            self.assertEqual(self.device.drive.value, 0.0)
+            self.assertEqual(self.device.named["Device On"].value, 0.0)
+            self.assertEqual([event[0] for event in events], ["Drive", "Output", "Device On"])
+            events.clear()
+            control.receive(76)
+            self.assertEqual(self.device.drive.value, 1.0)
+            self.assertEqual(self.device.named["Device On"].value, 1.0)
+            self.assertEqual([event[0] for event in events], ["Device On", "Drive", "Output"])
+            self.assertEqual(control.native_updates, [])
 
     def test_default_value_scaling_anchors_first_input_then_scales_to_endpoint(self):
         control = self.make_component(initial=0.75)

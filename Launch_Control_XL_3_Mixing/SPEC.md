@@ -75,6 +75,14 @@ CC は 10 進数表記。`Shift_Button` は `CHANNEL_DAW_MODE = 6`、フェー�
 
 Page up（`mixing`）の LED は黄色、Page down（`instrument`）の LED は青。選択中は明るさ `0.25`、非選択は `0.03` とし、他のボタンと同じ輝度係数を使う。
 
+## エンコーダーの回転加速
+
+`encoder_config.py` の `ENCODER_ACCELERATION_ENABLED` で、Mixing（Legacy 含む）と Instrument の加速をまとめて切り替える。`True` で有効、`False` で無効になる。変更後は Remote MIDI Script を再読み込みする。
+
+- 連続値の割り当てでは最小の相対入力（CC 63／65）の刻みを保つ。大きい相対入力ほど操作幅を広げ、パラメーターの設定範囲内で止める。
+- フェーダー、ボタン、段階操作（`discrete_values`、`discrete_count` など）や Encoder 24 の上下キー操作は従来の入力処理を使う。
+- 回し心地は同じファイルの `ENCODER_ACCELERATION_STRENGTH` で調整する。初期値は `1.0`。値を大きくすると速い回転での操作幅が広がる。
+
 ## 待機画面と無操作ロック
 
 - 起動時は従来どおりMixingで操作可能。モードとロック状態はLive再起動をまたいで保存しない。

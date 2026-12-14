@@ -9,10 +9,16 @@ from .custom_parameter_order import CUSTOM_DEVICE_PARAMETER_ORDER, CUSTOM_PARAME
 from .custom_parameter_utils import (
     DEVICE_ON_PARAMETER_NAME,
     build_device_order_index,
+    extract_custom_entry_name_and_options,
     normalize_device_key,
     order_named_items,
 )
 from .display import send_display, send_locked_display, send_unassigned_display
+from .encoder_acceleration import (
+    accelerated_encoder_delta,
+    encoder_acceleration_enabled,
+    encoder_target,
+)
 from .led import LedSender
 from .parameter_actions import apply_directional_on_off
 from .special_parameters import (
@@ -423,20 +429,23 @@ class FixedAssignmentsComponent(Component):
                 self._release_parameter_control(name, control)
             return
         parameter = self._parameter_for_control(name)
-        parameter_signature = self._parameter_signature(name, parameter)
+        accelerated = (
+            self._is_parameter_encoder_control(name)
+            and encoder_acceleration_enabled(parameter)
+            and not self._has_discrete_encoder_options(parameter)
+        )
+        parameter_signature = self._parameter_signature(name, parameter, accelerated)
+        muted = self._shift_pressed or self._locked
         if (
             not force
             and parameter_signature is not None
             and parameter_signature == self._connected_parameter_signatures.get(name)
             and self._parameter_is_enabled(parameter)
         ):
-            if (self._shift_pressed or self._locked) and self._is_encoder_control(name):
-                try:
-                    control.refresh_manual_led_feedback()
-                except (AttributeError, RuntimeError):
-                    pass
+            if accelerated or (muted and self._is_encoder_control(name)):
+                self._refresh_manual_encoder_led(control)
             return
-        if (self._shift_pressed or self._locked) and control is not None and self._parameter_is_enabled(parameter):
+        if (muted or accelerated) and control is not None and self._parameter_is_enabled(parameter):
             # Keep the logical assignment for display, without a Live MIDI map.
             # Install the LED source before release can update the element listeners.
             if self._is_encoder_control(name):
@@ -444,9 +453,14 @@ class FixedAssignmentsComponent(Component):
             try:
                 control.release_parameter()
             except (AttributeError, RuntimeError):
-                pass
+                if accelerated:
+                    self._clear_manual_led_parameter(control, parameter)
+                    self._release_parameter_control(name, control)
+                    return
             self._connected_parameters[name] = parameter
             self._connected_parameter_signatures[name] = parameter_signature
+            if accelerated and not muted:
+                self._log_parameter_assignment(name, parameter)
             return
         self._release_parameter_control(name, control)
         if control is None:
@@ -497,6 +511,12 @@ class FixedAssignmentsComponent(Component):
     def _clear_manual_led_parameter(self, control, parameter=None):
         try:
             control.clear_manual_led_parameter(parameter)
+        except (AttributeError, RuntimeError):
+            pass
+
+    def _refresh_manual_encoder_led(self, control):
+        try:
+            control.refresh_manual_led_feedback()
         except (AttributeError, RuntimeError):
             pass
 
@@ -579,7 +599,14 @@ class FixedAssignmentsComponent(Component):
         if not self._is_parameter_encoder_control(name):
             self._display_parameter(name, parameter)
             return
-        if value == 64:
+        if self._uses_accelerated_mapping(name):
+            # Native assignments may have consumed the event before this
+            # callback. Re-resolve only an already manual assignment.
+            self._update_parameter_assignment(name)
+            parameter = self._connected_parameters.get(name)
+            if self._uses_accelerated_mapping(name):
+                self._apply_accelerated_encoder_input(name, parameter, value)
+            self._display_parameter(name, parameter)
             return
         should_log = self._should_log_parameter(name, parameter)
         before_value = self._parameter_value(parameter) if should_log else None
@@ -632,6 +659,43 @@ class FixedAssignmentsComponent(Component):
             self._display_parameter(name, parameter)
         else:
             self._display_parameter(name, parameter)
+
+    def _uses_accelerated_mapping(self, name):
+        signature = self._connected_parameter_signatures.get(name)
+        return signature is not None and signature[-1]
+
+    def _has_discrete_encoder_options(self, parameter):
+        device = self._parameter_device(parameter)
+        if not liveobj_valid(device):
+            return False
+        discrete_indices = []
+        for index, entry in enumerate(self._resolve_custom_order(device) or ()):
+            _, options = extract_custom_entry_name_and_options(entry)
+            if isinstance(options, dict) and (
+                options.get("discrete_values") is not None or options.get("discrete_count")
+            ):
+                discrete_indices.append(index)
+        if not discrete_indices:
+            return False
+        # Legacy uses the same ordered slots, including gaps and duplicate
+        # occurrences. Only the matching parameter should skip acceleration.
+        ordered = self._ordered_device_parameters(device)
+        return any(index < len(ordered) and ordered[index] == parameter for index in discrete_indices)
+
+    def _apply_accelerated_encoder_input(self, name, parameter, value):
+        if type(value) is not int or not 0 <= value <= 127:
+            return
+        try:
+            current = float(parameter.value)
+            target = encoder_target(
+                current, float(parameter.min), float(parameter.max),
+                accelerated_encoder_delta(value - 64),
+            )
+            if target is not None and target != current:
+                parameter.value = target
+                self._refresh_manual_encoder_led(self._controls.get(name))
+        except (AttributeError, RuntimeError, TypeError, ValueError, OverflowError):
+            pass
 
     def _special_parameter_input_is_ready(self, name, value, parameter):
         threshold = special_parameter_step_threshold(parameter)
@@ -746,7 +810,7 @@ class FixedAssignmentsComponent(Component):
             if self._is_parameter_encoder_control(name):
                 self._update_parameter_encoder_led(name, parameter, force=True)
 
-    def _parameter_signature(self, name, parameter):
+    def _parameter_signature(self, name, parameter, accelerated):
         if not self._parameter_is_enabled(parameter):
             return None
         track = self._display_track_for_control(name)
@@ -761,6 +825,7 @@ class FixedAssignmentsComponent(Component):
             self._object_name(parameter),
             self._parameter_attr(parameter, "min"),
             self._parameter_attr(parameter, "max"),
+            accelerated,
         )
 
     def _track_index(self, track):

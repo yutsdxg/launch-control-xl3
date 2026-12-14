@@ -19,6 +19,7 @@ from .custom_parameter_utils import (
 )
 from .device_focus import DeviceFocus
 from .display import send_display, send_locked_display, send_unassigned_display
+from .encoder_acceleration import accelerated_encoder_delta, encoder_acceleration_enabled, encoder_target
 from .keyboard_navigation import EncoderKeyboardNavigation
 from .led import LedSender
 from .parameter_actions import apply_left_turn_action, bind_left_turn_actions, bind_relative_targets
@@ -220,29 +221,27 @@ class InstrumentAssignmentsComponent(Component):
             self._update_keyboard_assignment(force=force)
             return
         parameter = self._parameter_for_control(name)
-        parameter_signature = self._parameter_signature(name, parameter)
+        manual = self._locked or self._shift_pressed or self._encoder_uses_manual_mapping(name, parameter)
+        parameter_signature = self._parameter_signature(name, parameter, manual)
         if (
             not force
             and parameter_signature is not None
             and parameter_signature == self._connected_parameter_signatures.get(name)
             and self._parameter_is_enabled(parameter)
         ):
-            if self._locked or self._shift_pressed or self._encoder_uses_manual_mapping(name):
+            if manual:
                 self._refresh_manual_led_feedback(control)
             return
         self._discrete_encoder_inputs.pop(name, None)
-        if (
-            (self._locked or self._shift_pressed or self._encoder_uses_manual_mapping(name))
-            and control is not None
-            and self._parameter_is_enabled(parameter)
-        ):
+        if manual and control is not None and self._parameter_is_enabled(parameter):
             # Keep a display/LED assignment while removing Live's native MIDI mapping.
             # Set the LED source first so release_parameter() does not turn it off.
             self._set_manual_led_parameter(control, parameter)
             try:
                 control.release_parameter()
             except (AttributeError, RuntimeError):
-                pass
+                self._release_parameter_control(name, control)
+                return
             self._connected_parameters[name] = parameter
             self._connected_parameter_signatures[name] = parameter_signature
             return
@@ -341,25 +340,37 @@ class InstrumentAssignmentsComponent(Component):
             sent = self._keyboard_navigation.receive_value(value)
             self._display_keyboard_navigation(trigger=sent)
             return
+        previous_parameter = self._connected_parameters.get(name)
+        previous_mapping = self._connected_parameter_signatures.get(name)
+        native_input = previous_mapping is not None and not previous_mapping[-1]
         if self._shift_pressed:
             self._update_parameter_assignment(name)
-        elif self._encoder_uses_manual_mapping(name):
+        elif name.startswith("encoder_") and (
+            (previous_mapping is not None and previous_mapping[-1])
+            or self._encoder_uses_manual_mapping(name, self._parameter_for_control(name))
+        ):
             # A turn can arrive before the periodic track/model refresh. Keep
             # manual primaries and companions on the same current assignment,
             # including a model that adds an action to a manual control.
             self._refresh_target_parameter_cache(check_overrides=True)
             self._update_parameter_assignment(name)
-        parameter = self._connected_parameters.get(name)
+        # Live can apply native MIDI input before this listener refreshes the
+        # assignment. Only a turn that arrived unmapped can use the script path.
+        mapping = self._connected_parameter_signatures.get(name)
+        parameter = previous_parameter if native_input else self._connected_parameters.get(name)
         if self._parameter_is_enabled(parameter):
-            if not self._shift_pressed and self._encoder_uses_manual_mapping(name):
+            if not self._shift_pressed and not native_input and mapping is not None and mapping[-1]:
                 # Physical left is evaluated before the primary's inversion.
                 if value < 64:
                     for binding in self._left_turn_actions.get(name, ()):
                         apply_left_turn_action(binding)
-                self._apply_encoder_value(name, parameter, value)
-                for target, options in self._relative_targets.get(name, ()):
+                options = self._custom_parameter_options(self._parameter_number_for_control(name))
+                self._apply_encoder_value(name, parameter, value, options)
+                accelerate_companions = options.get("discrete_values") is None and not options.get("discrete_count")
+                for target, target_options in self._relative_targets.get(name, ()):
                     if target != parameter and self._parameter_is_enabled(target):
-                        self._apply_encoder_value(name, target, value, options=options)
+                        self._apply_encoder_value(name, target, value, target_options,
+                                                  allow_acceleration=accelerate_companions)
                 self._refresh_manual_led_feedback(self._controls.get(name))
             self._display_parameter(name, parameter)
             self._reveal_parameter_device(parameter)
@@ -430,7 +441,7 @@ class InstrumentAssignmentsComponent(Component):
         number = self._parameter_number_for_control(name)
         return self._parameter_by_number(number)
 
-    def _encoder_uses_manual_mapping(self, name):
+    def _encoder_uses_manual_mapping(self, name, parameter):
         if not name.startswith("encoder_"):
             return False
         options = self._custom_parameter_options(self._parameter_number_for_control(name))
@@ -440,6 +451,7 @@ class InstrumentAssignmentsComponent(Component):
             or options.get("discrete_count")
             or options.get("on_left") is not None
             or options.get("relative_targets") is not None
+            or encoder_acceleration_enabled(parameter)
         )
 
     def _discrete_encoder_input_is_ready(self, name, direction):
@@ -453,15 +465,13 @@ class InstrumentAssignmentsComponent(Component):
         self._discrete_encoder_inputs[name] = accumulator
         return False
 
-    def _apply_encoder_value(self, name, parameter, value, options=None):
+    def _apply_encoder_value(self, name, parameter, value, options, *, allow_acceleration=True):
         # These encoders have no native MIDI map. Apply the configured direction
         # once, preserving the parameter's real display value.
         try:
             minimum = float(parameter.min)
             maximum = float(parameter.max)
             current = float(parameter.value)
-            if options is None:
-                options = self._custom_parameter_options(self._parameter_number_for_control(name))
             delta = int(value) - 64
             if options.get("invert_direction"):
                 delta = -delta
@@ -505,15 +515,16 @@ class InstrumentAssignmentsComponent(Component):
                 if abs(target - current) > 1e-9:
                     parameter.value = target
                 return
-            step = (maximum - minimum) / 127.0
             if getattr(parameter, "is_quantized", False):
                 items = tuple(getattr(parameter, "value_items", ()) or ())
                 step = (maximum - minimum) / (len(items) - 1) if len(items) > 1 else 1.0
                 target = minimum + (round((current - minimum) / step) + delta) * step
+                target = max(minimum, min(maximum, target))
             else:
-                target = current + delta * step
-            target = max(minimum, min(maximum, target))
-            if target != current:
+                if allow_acceleration and encoder_acceleration_enabled(parameter):
+                    delta = accelerated_encoder_delta(delta)
+                target = encoder_target(current, minimum, maximum, delta)
+            if target is not None and target != current:
                 parameter.value = target
         except (AttributeError, RuntimeError, TypeError, ValueError):
             pass
@@ -657,7 +668,7 @@ class InstrumentAssignmentsComponent(Component):
             pass
         return ordered
 
-    def _parameter_signature(self, name, parameter):
+    def _parameter_signature(self, name, parameter, manual):
         if not self._parameter_is_enabled(parameter):
             return None
         device = self._target_device()
@@ -677,6 +688,7 @@ class InstrumentAssignmentsComponent(Component):
             self._parameter_attr(parameter, "min"),
             self._parameter_attr(parameter, "max"),
             self._custom_parameter_options(self._parameter_number_for_control(name)),
+            manual,
         )
 
     def _track_index(self, track):
@@ -806,10 +818,13 @@ class InstrumentAssignmentsComponent(Component):
         if self._locked:
             send_locked_display(self._display_commands.get(control_name), trigger=trigger)
             return
+        device = self._parameter_device(parameter)
+        if not liveobj_valid(device):
+            device = self._target_device()
         send_display(
             self._display_commands.get(control_name),
             (
-                self._object_name(self._target_device()) or "-",
+                self._object_name(device) or "-",
                 self._object_name(parameter) or "-",
                 self._parameter_value_text(parameter) or "-",
             ),

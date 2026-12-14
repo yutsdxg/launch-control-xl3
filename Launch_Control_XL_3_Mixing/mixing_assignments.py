@@ -7,6 +7,7 @@ from ableton.v3.live import liveobj_valid
 from .auto_bypass import device_is_off, input_target, set_device_enabled, should_bypass
 from .device_focus import DeviceFocus
 from .display import send_display, send_locked_display, send_unassigned_display
+from .encoder_acceleration import accelerated_encoder_delta, encoder_acceleration_enabled
 from .mixing_config import MIXING_ASSIGNMENTS
 from .mixing_targets import CONTROL_NAMES, MixingTargetResolver, validate_assignments
 from .parameter_actions import apply_directional_on_off
@@ -109,12 +110,6 @@ class ConfiguredMixingAssignmentsComponent(Component):
         except RuntimeError:
             return False
 
-    def _manual_mapping(self, name):
-        entry = self._assignments[name]
-        return (self._shift_pressed or self._locked or bool(entry and entry.get("directional_on_off"))
-                or is_bounded(entry)
-                or self._bypassed_parameter(name, self._resolver.resolve(entry)))
-
     def _bypassed_parameter(self, name, parameter):
         entry = self._assignments[name]
         return bool(
@@ -137,13 +132,17 @@ class ConfiguredMixingAssignmentsComponent(Component):
         if control is None or not self._parameter_is_available(name, parameter):
             self._release_parameter_control(name, control)
             return
-        manual = self._manual_mapping(name)
+        directional = bool(entry and entry.get("directional_on_off"))
+        accelerate = (name.startswith("encoder_") and not directional
+                      and encoder_acceleration_enabled(parameter))
+        manual = (self._shift_pressed or self._locked or directional or accelerate
+                  or is_bounded(entry) or self._bypassed_parameter(name, parameter))
         try:
             signature = (self._resolver.owner(entry), parameter, parameter.name, parameter.min, parameter.max, manual)
         except (AttributeError, RuntimeError):
             self._release_parameter_control(name, control)
             return
-        self._update_range_input(name, control, parameter, entry)
+        self._update_range_input(name, control, parameter, entry, accelerate)
         if not force and signature == self._connected_parameter_signatures.get(name):
             if manual and name.startswith("encoder_"):
                 self._refresh_encoder_led(control)
@@ -155,7 +154,7 @@ class ConfiguredMixingAssignmentsComponent(Component):
                     control.set_manual_led_parameter(parameter)
                 control.release_parameter()
             except (AttributeError, RuntimeError):
-                self._range_inputs.pop(name, None)
+                self._release_parameter_control(name, control)
                 return
         else:
             self._release_parameter_control(name, control)
@@ -166,8 +165,8 @@ class ConfiguredMixingAssignmentsComponent(Component):
         self._connected_parameters[name] = parameter
         self._connected_parameter_signatures[name] = signature
 
-    def _update_range_input(self, name, control, parameter, entry):
-        if not is_bounded(entry) or self._shift_pressed or self._locked:
+    def _update_range_input(self, name, control, parameter, entry, accelerate):
+        if not (accelerate or is_bounded(entry)) or self._shift_pressed or self._locked:
             self._range_inputs.pop(name, None)
             return
         signature = (control, self._resolver.owner(entry), parameter,
@@ -275,12 +274,15 @@ class ConfiguredMixingAssignmentsComponent(Component):
         if not native_input and not self._locked:
             device = self._assigned_device(name)
         if not self._locked and not self._shift_pressed:
-            bounded_applied = False
+            range_applied = False
             self._saturator_compensation.begin_input(name)
             try:
                 entry = self._assignments[name]
-                if is_bounded(entry):
-                    bounded_applied = self._handle_bounded_input(name, value)
+                if name in self._range_inputs or is_bounded(entry):
+                    # Live may already have handled this CC on the old native
+                    # mapping if a fresh assignment now needs a range controller.
+                    if not native_input:
+                        range_applied = self._handle_range_input(name, value)
                 elif entry and entry.get("directional_on_off"):
                     apply_directional_on_off(self._connected_parameters.get(name), value)
                     self._refresh_encoder_led(self._controls.get(name))
@@ -288,7 +290,7 @@ class ConfiguredMixingAssignmentsComponent(Component):
                     self._handle_auto_bypass_input(name, value)
             finally:
                 self._saturator_compensation.end_input(name)
-            if bounded_applied:
+            if range_applied:
                 # Output must reach the Drive minimum's correction before an
                 # auto_bypass action disables that device's parameters.
                 if entry.get("auto_bypass"):
@@ -323,7 +325,7 @@ class ConfiguredMixingAssignmentsComponent(Component):
         if device is not None:
             self._device_focus.reveal(self.song, device)
 
-    def _handle_bounded_input(self, name, value):
+    def _handle_range_input(self, name, value):
         entry = self._assignments[name]
         parameter = self._connected_parameters.get(name)
         state = self._range_inputs.get(name)
@@ -331,7 +333,10 @@ class ConfiguredMixingAssignmentsComponent(Component):
             return False
         controller = state[1]
         bounds = effective_bounds(parameter, entry)
-        target = controller.input_target(value)
+        delta = None
+        if controller.relative and encoder_acceleration_enabled(parameter):
+            delta = accelerated_encoder_delta(value - 64)
+        target = controller.input_target(value, relative_delta=delta)
         if target is None:
             return False
         if self._bypassed_parameter(name, parameter):

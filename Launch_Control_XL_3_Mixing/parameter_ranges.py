@@ -133,7 +133,8 @@ class ParameterRangeControl:
         self._pending_target = target
         return target
 
-    def input_target(self, value):
+    def input_target(self, value, *, relative_delta=None):
+        """Accept an adjusted delta for continuous relative controls."""
         if type(value) is not int or not 0 <= value <= 127 or (self.relative and value == 64):
             return None
         if self.takeover not in TAKEOVER_MODES:
@@ -160,7 +161,8 @@ class ParameterRangeControl:
         if self.relative:
             base = max(lower, min(upper, actual))
             amount = step if step is not None else (upper - lower) / 127.0
-            return self._target(base + (value - 64) * amount)
+            delta = value - 64 if relative_delta is None or step is not None else relative_delta
+            return self._target(base + delta * amount)
         position = value / 127.0
         if self.takeover == "none":
             self._previous_input = position

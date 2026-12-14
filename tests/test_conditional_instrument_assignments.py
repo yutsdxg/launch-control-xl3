@@ -7,6 +7,7 @@ from unittest.mock import patch
 import test_mixing as fixtures
 from test_diva_controls import TUNE_CONTROLS, diva_device
 from test_shift_preview import NativeMappedControl, display_lines
+from Launch_Control_XL_3_Mixing import encoder_config
 
 
 INSTRUMENT_ASSIGNMENTS = fixtures.INSTRUMENT_ASSIGNMENTS
@@ -233,6 +234,60 @@ class ConditionalInstrumentAssignmentsTest(unittest.TestCase):
                     self.assertEqual(len(control.native_updates), native_count + 1)
                 for name in (normal, alternate):
                     self.assertEqual(len(self.parameters[name].writes), writes[name] + (name == target.name))
+
+    @patch.object(encoder_config, "ENCODER_ACCELERATION_ENABLED", True)
+    def test_enabled_acceleration_keeps_fine_steps_and_discrete_values(self):
+        self.bind(1, 2)
+        tune_control, shape_control = self.controls[1], self.controls[2]
+        tune, shape = self.parameters["Tune1"], self.parameters["Shape1"]
+        self.assertIsNone(shape_control.mapped_parameter)
+        self.assertIs(shape_control.manual_led_parameter, shape)
+
+        shape_control.receive(65)
+        self.assertAlmostEqual(shape.value, 0.2 + 1.0 / 127.0)
+        previous = shape.value
+        shape_control.receive(69)
+        self.assertGreater(shape.value, previous + 5.0 / 127.0)
+        shape_control.receive(127)
+        self.assertEqual(shape.value, 1.0)
+        shape_control.receive(0)
+        self.assertEqual(shape.value, 0.0)
+        self.assertEqual(len(shape.writes), 4)
+        self.assertEqual(shape_control.native_updates, [])
+
+        tune_control.receive(127)
+        self.assertEqual(tune.value, 0.5)
+        tune_control.receive(127)
+        self.assertAlmostEqual(tune.value, 0.7)
+        self.assertEqual(tune_control.native_updates, [])
+
+    @patch.object(encoder_config, "ENCODER_ACCELERATION_ENABLED", True)
+    def test_turn_already_applied_by_native_mapping_is_not_replayed_on_new_track(self):
+        previous = self.parameters["Shape1"]
+        previous.is_quantized = True
+        self.bind(2)
+        control = self.controls[2]
+        self.assertIs(control.mapped_parameter, previous)
+
+        device, parameters, _ = model_device()
+        device.name = "New Diva"
+        replacement = fixtures.FakeTrack(
+            "Replacement", devices=(fixtures.FakeDevice(1), fixtures.FakeDevice(2), device)
+        )
+        self.song.view.selected_track = replacement
+        target = parameters["Shape1"]
+        control.receive(69)
+        self.assertEqual(len(previous.writes), 1)
+        self.assertEqual(target.writes, [])
+        self.assertIsNone(control.mapped_parameter)
+        self.assertIs(control.manual_led_parameter, target)
+        self.assertEqual(display_lines(self.displays[2])[:2], ("Diva", "Shape1"))
+
+        control.receive(69)
+        self.assertEqual(len(previous.writes), 1)
+        self.assertEqual(len(target.writes), 1)
+        self.assertGreater(target.value, 0.2 + 5.0 / 127.0)
+        self.assertEqual(display_lines(self.displays[2])[:2], ("New Diva", "Shape1"))
 
     def test_both_eco_waves_step_through_four_values_with_two_inputs_and_stop_at_endpoints(self):
         self.install_device(*model_device(value=0.75))
