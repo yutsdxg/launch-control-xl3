@@ -1,5 +1,5 @@
 def create_mappings(_control_surface):
-    control_router = {"shift_button": "shift_button"}
+    control_router = {"shift_button": "shift_button", "novation_button": "novation_button"}
     for index in range(1, 25):
         if index <= 16:
             control = "upper_encoders_raw[{}]".format(index - 1)

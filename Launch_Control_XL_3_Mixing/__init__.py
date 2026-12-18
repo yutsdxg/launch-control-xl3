@@ -75,6 +75,9 @@ class Launch_Control_XL_3_Mixing(ControlSurface):
         self._setup_components()
 
     def port_settings_changed(self):
+        control_router = self._component("Control_Router")
+        if control_router is not None:
+            control_router.cancel_reset()
         instrument_assignments = self._component("Instrument_Assignments")
         if instrument_assignments is not None:
             instrument_assignments.reset_keyboard_navigation()

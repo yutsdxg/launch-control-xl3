@@ -1,7 +1,6 @@
 import logging
 
 from ableton.v3.base import task
-from ableton.v3.control_surface import Component
 from ableton.v3.live import liveobj_valid
 
 from .colors import instrument_button_rgb, mode_button_rgb, Theme
@@ -24,6 +23,7 @@ from .keyboard_navigation import EncoderKeyboardNavigation
 from .led import LedSender
 from .parameter_actions import apply_left_turn_action, bind_left_turn_actions, bind_relative_targets
 from .parameter_overrides import apply_overrides, bind_overrides, matching_overrides
+from .parameter_reset import ResettableAssignments
 from .special_parameters import (
     REDUCED_SENSITIVITY_INPUT_THRESHOLD,
     _parameter_index,
@@ -44,7 +44,7 @@ CUSTOM_DEVICE_PARAMETER_ORDER_INDEX = build_device_order_index(CUSTOM_DEVICE_PAR
 CUSTOM_DEVICE_PARAMETER_OVERRIDES_INDEX = build_device_order_index(CUSTOM_DEVICE_PARAMETER_OVERRIDES)
 
 
-class InstrumentAssignmentsComponent(Component):
+class InstrumentAssignmentsComponent(ResettableAssignments):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self._active = False
@@ -325,6 +325,14 @@ class InstrumentAssignmentsComponent(Component):
             trigger=trigger,
         )
 
+    def _reset_parameter(self, name):
+        self._refresh_target_parameter_cache(check_overrides=True)
+        return self._parameter_for_control(name)
+
+    def _reveal_reset_device(self, name, parameter):
+        if self._parameter_is_enabled(parameter):
+            self._reveal_parameter_device(parameter)
+
     def _on_parameter_control_value(self, name, value):
         if not self._active or type(value) is not int or not 0 <= value <= 127:
             return
@@ -332,6 +340,8 @@ class InstrumentAssignmentsComponent(Component):
             send_locked_display(self._display_commands.get(name), trigger=True)
             return
         if name.startswith("encoder_") and value == 64:
+            return
+        if self._handle_reset(name, value):
             return
         if self._shift_pressed and name.startswith("encoder_"):
             self.preview_encoder(name)

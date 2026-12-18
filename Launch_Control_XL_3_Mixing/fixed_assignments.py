@@ -1,7 +1,6 @@
 import logging
 
 from ableton.v3.base import task
-from ableton.v3.control_surface import Component
 from ableton.v3.live import liveobj_valid
 
 from .colors import device_toggle_encoder_rgb, encoder_rgb_for_parameter, loopcloud_metric_submode_rgb
@@ -21,6 +20,7 @@ from .encoder_acceleration import (
 )
 from .led import LedSender
 from .parameter_actions import apply_directional_on_off
+from .parameter_reset import ResettableAssignments
 from .special_parameters import (
     handle_special_parameter_input,
     is_handled_special_parameter,
@@ -52,7 +52,7 @@ ON_OFF_ENCODER_DEVICES = {
 }
 
 
-class FixedAssignmentsComponent(Component):
+class FixedAssignmentsComponent(ResettableAssignments):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self._active = True
@@ -573,6 +573,13 @@ class FixedAssignmentsComponent(Component):
             parameter = self._connected_parameters.get(name)
         self._display_preview_parameter(name, parameter)
 
+    def _reset_parameter(self, name):
+        if name.startswith("encoder_"):
+            device_number = ON_OFF_ENCODER_DEVICES.get(int(name.split("_")[1]))
+            if device_number is not None:
+                return self.device_on_parameter(device_number)
+        return self._parameter_for_control(name)
+
     def _on_parameter_control_value(self, name, value):
         if not self._active:
             return
@@ -580,6 +587,8 @@ class FixedAssignmentsComponent(Component):
             send_locked_display(self._display_commands.get(name), trigger=True)
             return
         if self._is_encoder_control(name) and value == 64:
+            return
+        if self._handle_reset(name, value):
             return
         if self._shift_pressed:
             if self._is_encoder_control(name):
@@ -742,6 +751,8 @@ class FixedAssignmentsComponent(Component):
             return
         direction = self._relative_input_direction(value)
         if direction == 0:
+            return
+        if self._handle_reset("encoder_1", value):
             return
         if self._shift_pressed:
             self.preview_encoder("encoder_1")
@@ -958,6 +969,8 @@ class FixedAssignmentsComponent(Component):
             send_locked_display(self._display_commands.get("encoder_{}".format(encoder_number)), trigger=True)
             return
         if value == 64:
+            return
+        if self._handle_reset("encoder_{}".format(encoder_number), value):
             return
         parameter = self.device_on_parameter(ON_OFF_ENCODER_DEVICES[encoder_number])
         if self._shift_pressed:

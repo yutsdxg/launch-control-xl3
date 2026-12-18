@@ -206,6 +206,7 @@ class TouchRoutingTest(unittest.TestCase):
         }
         exec(compile(tree, "elements.py", "exec"), namespace)
         elements = namespace["Elements"]()
+        self.assertEqual(elements.buttons["novation_button"], (104, {"channel": 0}))
         for number in range(1, 25):
             identifier, options = elements.buttons["encoder_{}_touch".format(number)]
             self.assertEqual(identifier, 76 + number)

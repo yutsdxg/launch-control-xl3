@@ -88,7 +88,7 @@ def validate_assignments(raw):
     return assignments
 
 
-class _Listener:
+class LiveListener:
     """Own structural Live listeners separately from the parameter value slots."""
 
     def __init__(self, subject, event, callback):
@@ -124,7 +124,7 @@ class _DeviceParameters:
         self.named = {}
         self.dirty = True
         self._on_change = on_change
-        self.listener = _Listener(device, "parameters", self._invalidate)
+        self.listener = LiveListener(device, "parameters", self._invalidate)
 
     def _invalidate(self, *a):
         if self._on_change is not None:
@@ -178,14 +178,14 @@ class MixingTargetResolver:
         if self._view_listener is None or self._view_listener.subject != view:
             if self._view_listener is not None:
                 self._view_listener.disconnect()
-            self._view_listener = _Listener(view, "selected_track", self._on_change)
+            self._view_listener = LiveListener(view, "selected_track", self._on_change)
         track = selected_track(song)
         if track != self.track:
             self._clear_devices()
             if self._devices_listener is not None:
                 self._devices_listener.disconnect()
             self.track = track
-            self._devices_listener = _Listener(track, "devices", self._on_change)
+            self._devices_listener = LiveListener(track, "devices", self._on_change)
         try:
             self._devices = tuple(track.devices) if liveobj_valid(track) else ()
         except (AttributeError, RuntimeError):
