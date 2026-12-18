@@ -9,6 +9,7 @@ CHANNEL_ENCODER_LED = 15
 CHANNEL_TOUCH = 14
 
 CC_SHIFT_BUTTON = 63
+CC_NOVATION_BUTTON = 104
 CC_SOLO_MODIFIER = 65
 CC_MUTE_MODIFIER = 66
 CC_TRACK_RIGHT = 102
@@ -40,6 +41,7 @@ class Elements(ElementsBase):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self.add_button(CC_SHIFT_BUTTON, "Shift_Button", channel=CHANNEL_DAW_MODE)
+        self.add_button(CC_NOVATION_BUTTON, "Novation_Button", channel=0)
         self.add_button(CC_SOLO_MODIFIER, "Solo_Modifier_Button")
         self.add_button(CC_MUTE_MODIFIER, "Mute_Modifier_Button")
         self.add_button(CC_TRACK_RIGHT, "Track_Right_Button")

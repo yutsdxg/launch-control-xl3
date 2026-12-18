@@ -48,15 +48,78 @@ class DeviceFocusTest(unittest.TestCase):
             self.addCleanup(component.disconnect)
         self.router = fixtures.CONTROL_ROUTER.ControlRouterComponent()
         self.addCleanup(self.router.disconnect)
+        self.router.song = self.song
         self.router.set_target_components(fixed_assignments=self.mixer, instrument_assignments=self.instruments)
         self.encoder = NativeMappedControl()
         self.fader = NativeMappedControl(relative=False)
         self.shift = fixtures.FakeButton()
+        self.novation = fixtures.FakeButton(104)
         self.touch = fixtures.FakeButton()
         self.router.set_encoder_1(self.encoder)
         self.router.set_fader_1(self.fader)
         self.router.set_shift_button(self.shift)
+        self.router.set_novation_button(self.novation)
         self.router.set_encoder_1_touch(self.touch)
+
+    def test_reset_selects_each_device_once_and_preserves_collapsed_state(self):
+        self.router._poll_snapshots()
+        self.reverb.view.is_collapsed = True
+        self.expand_on_select = True
+        self.effect.parameters[1].value = self.reverb.parameters[1].value = 0.8
+        self.novation.receive(127)
+        self.touch.receive(127)
+        self.encoder.receive(64)
+        self.assertEqual(self.events, [])
+        self.encoder.receive(63)
+        self.fader.receive(90)
+        self.now += GESTURE_GAP + 1
+        self.encoder.receive(65)
+        self.fader.receive(91)
+        self.novation.receive(0)
+        self.assertEqual(self.events, [
+            ("show", DEVICE_CHAIN_VIEW), ("select", self.effect, False), ("select", self.reverb, False)])
+        self.assertTrue(self.reverb.view.is_collapsed)
+        self.assertEqual(self.effect.parameters[1].value, 0)
+        self.assertEqual(self.reverb.parameters[1].value, 0)
+
+    def test_instrument_reset_shows_hidden_view_even_at_baseline(self):
+        self.router._poll_snapshots()
+        self.mixer.set_active(False)
+        self.instruments.set_active(True)
+        self.instrument.parameters[25].value = 0.8
+        self.novation.receive(127)
+        self.encoder.receive(65)
+        self.application_view.visible = False
+        self.fader.receive(0)
+        self.assertEqual(self.events, [("show", DEVICE_CHAIN_VIEW), ("select", self.instrument, False)] * 2)
+        self.assertEqual(self.instrument.parameters[25].value, 0)
+
+    def test_reset_reveals_assigned_plugin_without_writing(self):
+        self.effect.class_name = "PluginDevice"
+        self.router._poll_snapshots()
+        self.effect.parameters[1].value = 0.65
+        self.novation.receive(127)
+        self.encoder.receive(65)
+        self.assertEqual(self.events, [("show", DEVICE_CHAIN_VIEW), ("select", self.effect, False)])
+        self.assertEqual(self.effect.parameters[1].value, 0.65)
+
+    def test_reset_leaves_view_alone_for_mixer_unassigned_lock_and_keyboard(self):
+        volume = NativeMappedControl(relative=False)
+        unused, nav = NativeMappedControl(), NativeMappedControl()
+        self.router.set_fader_2(volume)
+        self.router.set_encoder_2(unused)
+        self.router.set_encoder_24(nav)
+        self.router._poll_snapshots()
+        self.novation.receive(127)
+        volume.receive(0)
+        unused.receive(65)
+        self.router.set_locked(True)
+        self.encoder.receive(65)
+        self.router.set_locked(False)
+        self.mixer.set_active(False)
+        self.instruments.set_active(True)
+        nav.receive(63)
+        self.assertEqual(self.events, [])
 
     def select_device(self, device, appoint):
         self.events.append(("select", device, appoint))

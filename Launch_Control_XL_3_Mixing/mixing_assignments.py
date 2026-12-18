@@ -1,7 +1,6 @@
 """Configuration-driven Mixing, independent of the legacy fixed assignments."""
 
 from ableton.v3.base import task
-from ableton.v3.control_surface import Component
 from ableton.v3.live import liveobj_valid
 
 from .auto_bypass import device_is_off, input_target, set_device_enabled, should_bypass
@@ -12,12 +11,13 @@ from .mixing_config import MIXING_ASSIGNMENTS
 from .mixing_targets import CONTROL_NAMES, MixingTargetResolver, validate_assignments
 from .parameter_actions import apply_directional_on_off
 from .parameter_ranges import ParameterRangeControl, effective_bounds, is_bounded
+from .parameter_reset import ResettableAssignments
 from .saturator_compensation import SaturatorCompensationManager
 
 ASSIGNMENT_UPDATE_INTERVAL = 0.1
 
 
-class ConfiguredMixingAssignmentsComponent(Component):
+class ConfiguredMixingAssignmentsComponent(ResettableAssignments):
     def __init__(self, *a, assignments=None, **k):
         super().__init__(*a, **k)
         self._active = True
@@ -256,14 +256,30 @@ class ConfiguredMixingAssignmentsComponent(Component):
         self._update_assignments(prepare_displays=False)
         self._prepare_control_display(name, trigger=True)
         if not self._locked:
-            device = self._assigned_device(name)
-            if device is not None:
-                self._device_focus.reveal(self.song, device)
+            self._reveal_assigned_device(name)
+
+    def _reveal_assigned_device(self, name):
+        device = self._assigned_device(name)
+        if device is not None:
+            self._device_focus.reveal(self.song, device)
+
+    def _reveal_reset_device(self, name, parameter):
+        self._reveal_assigned_device(name)
+
+    def _reset_parameter(self, name):
+        self._update_assignments(prepare_displays=False)
+        entry = self._assignments[name]
+        parameter = self._resolver.resolve(entry)
+        if is_bounded(entry) and effective_bounds(parameter, entry) is None:
+            return None
+        return parameter
 
     def _on_parameter_control_value(self, name, value):
         if not self._active or type(value) is not int or not 0 <= value <= 127:
             return
         if name.startswith("encoder_") and value == 64:
+            return
+        if not self._locked and self._handle_reset(name, value):
             return
         # A native mapping can apply the CC before this listener refreshes its
         # assignment. Keep that device if the refresh rebinds the control.
