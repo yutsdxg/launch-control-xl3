@@ -172,6 +172,70 @@ class SetLoadTest(unittest.TestCase):
         self.router.set_encoder_16(self.pan)
         self.router.set_target_components(self.mixing)
 
+    def rack(self, values):
+        device = ObservableDevice()
+        device.class_name = "AudioEffectGroupDevice"
+        device.replace_parameters([device.parameters[0]] + [
+            f.FakeParameter(name, value, maximum=127)
+            for name, value in zip(("Balance", "Width", "HPF", "Volume"), values)
+        ])
+        return device
+
+    def test_rack_with_placeholder_zeros_waits_for_restoration_on_set_open(self):
+        rack = self.rack((0, 0, 0, 0))
+        self.track.devices = (rack,)
+        self.router._poll_snapshots()
+        store = self.router._snapshots
+        self.button.receive(127)
+        self.assertIsNone(store.lookup(rack.parameters[1]))
+        self.button.receive(0)
+        loaded = (63.5, 63.5, 0, 62.05138)
+        for p, value in zip(rack.parameters[1:], loaded):
+            p.value = value
+        self.router._poll_snapshots()
+        for p in rack.parameters[1:]:
+            p.value = 97
+        self.router._poll_snapshots()
+        self.assertEqual(tuple(map(store.lookup, rack.parameters[1:])), loaded)
+
+    def test_added_track_rack_waits_through_selection_and_parameter_notifications(self):
+        self.router._poll_snapshots()
+        store = self.router._snapshots
+        rack = self.rack((0, 0, 0, 0))
+        added = ObservableTrack("Audio", devices=(rack,))
+        self.song.tracks += (added,)
+        store._refresh_tracks()
+        self.song.view.selected_track = added
+        store.poll()
+        rack.replace_parameters(rack.parameters)
+        self.assertIsNone(store.lookup(rack.parameters[1]))
+        rack.parameters[1].value = 41
+        self.song.view.selected_track = self.track
+        self.router._poll_snapshots()
+        self.assertEqual(store.lookup(rack.parameters[1]), 41)
+
+    def test_rack_with_saved_zeros_is_captured_once_and_removal_cancels_pending_load(self):
+        rack = self.rack((0, 0, 0, 0))
+        self.track.devices = (rack,)
+        self.router._poll_snapshots()
+        removed = self.rack((0, 0, 0, 0))
+        self.track.devices = (rack, removed)
+        self.track.devices = (rack,)
+        self.router._poll_snapshots()
+        rack.parameters[1].value = 27
+        self.router._poll_snapshots()
+        self.assertEqual(self.router._snapshots.lookup(rack.parameters[1]), 0)
+        self.assertFalse(removed.parameter_listeners)
+        self.assertIsNone(self.router._snapshots.lookup(removed.parameters[1]))
+
+    def test_loaded_rack_with_nonzero_values_keeps_first_tick_even_after_edit(self):
+        rack = self.rack((48, 0, 0, 0))
+        self.track.devices = (rack,)
+        self.router._poll_snapshots()
+        rack.parameters[1].value = 91
+        self.router._poll_snapshots()
+        self.assertEqual(self.router._snapshots.lookup(rack.parameters[1]), 48)
+
     def test_first_tick_captures_restored_set_including_unselected_tracks_and_mixer(self):
         self.assertIsNone(self.router._snapshots)
         self.wet.value = 0.0
