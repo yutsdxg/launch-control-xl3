@@ -51,6 +51,7 @@ class ControlRouterComponent(Component):
                 # A button held through startup keeps its already claimed controls.
                 self._reset_gesture.snapshots = self._snapshots
         else:
+            self._snapshots.capture_pending_racks()
             self._snapshots.poll()
 
     def set_on_activity(self, callback):
